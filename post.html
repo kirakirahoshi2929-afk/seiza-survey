@@ -115,6 +115,8 @@ const FACES = [
 ];
 /* 「たのしかった？」の質問だけ、顔マークの下のことばをこれにする */
 const FUN_LABELS = ["ぜんぜん たのしく なかった", "あまり たのしく なかった", "ふつう", "まあまあ たのしかった", "とても たのしかった"];
+/* 「〜きもちは ある？」の質問は、このことばにする */
+const FEEL_LABELS = ["ぜんぜん ない", "あまり ない", "ふつう", "まあまあ ある", "とても ある"];
 
 const STEPS = [
   {id:"profile", type:"profile", text:"あなたの ことを おしえてね"},
@@ -127,8 +129,8 @@ const STEPS = [
       {v:"naming", l:"せいざに なまえを つける こと", c:"名前つけ"},
       {v:"sticker", l:"シールを もらえる こと", c:"シール"}
     ]},
-  {id:"want_see", type:"scale", text:"<em>いま</em>、ほんものの ほしや よぞらを みてみたい きもちは どのくらい？"},
-  {id:"want_know", type:"scale", text:"<em>いま</em>、ほんものの ほしや せいざの なまえ・ことを しりたい きもちは どのくらい？"},
+  {id:"want_see", type:"scale", labels:FEEL_LABELS, text:"<em>いま</em>、ほんものの ほしや よぞらを みてみたい きもちは ある？"},
+  {id:"want_know", type:"scale", labels:FEEL_LABELS, text:"<em>いま</em>、ほんものの ほしや せいざの なまえ・ことを しりたい きもちは ある？"},
   {id:"tonight", type:"single", text:"<em>こんや</em>、または こんど はれた よるに、よぞらを みてみようと おもう？", hint:"1つ えらんでね",
     options:[
       {v:5, l:"ぜったい みる"},
