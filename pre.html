@@ -373,7 +373,7 @@ function renderDone(){
     h("h1", null, "これで おしまい！"),
     h("p", {class:"lead center"}, "こたえてくれて ありがとう ☆"),
     h("p", {class:"lead center"}, "せいざづくりを たのしんでね！"),
-    h("div", {class:"nav"}, h("button", {class:"btn next big", onclick: () => { screen = "start"; render(); }}, "つぎの ひとに わたす"))
+    h("div", {class:"nav"}, h("button", {class:"btn next big", onclick: () => { screen = "start"; render(); }}, "おわり"))
   );
   if(CONFIG.DONE_RETURN_SEC > 0){
     doneTimer = setTimeout(() => { if(screen === "done"){ screen = "start"; render(); } }, CONFIG.DONE_RETURN_SEC * 1000);
