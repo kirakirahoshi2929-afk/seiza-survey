@@ -97,7 +97,7 @@ const CONFIG = {
   SURVEY_NAME: "たいけんの まえ",
   ASK_NUMBER: true,               // 体験後アンケートと結びつけるための「ばんごう」を聞く（使わないなら false）
   // Googleスプレッドシートに記録するときは、Apps Script のウェブアプリのURL（https://script.google.com/macros/s/…/exec）を "" の中に貼る
-  SHEET_URL: "https://script.google.com/macros/s/AKfycbzMBsFGqunuYdo0LXSyeeAlM4FUBbRno_KbeMxownNOI9Np5cphhv6obThowkRnM9nM/exec",
+  SHEET_URL: "",
   USE_CSV_SERVER: true,           // SHEET_URL が空で server.py から開いたときは、PCのCSVに記録する
   STORAGE_KEY: "seiza_pre_v1",
   DEVICE_KEY: "seiza_device",     // 端末の名前（体験後アンケートと共通）
@@ -130,14 +130,22 @@ const STEPS = [
       {v:"other", l:"そのほか", withText:true}
     ]},
   {id:"want_see", type:"scale", labels:FEEL_LABELS, text:"<em>いま</em>、ほんものの ほしや よぞらを みてみたい きもちは ある？"},
-  {id:"want_know", type:"scale", labels:FEEL_LABELS, text:"<em>いま</em>、ほんものの ほしや せいざの なまえ・ことを しりたい きもちは ある？"}
+  {id:"want_know", type:"scale", labels:FEEL_LABELS, text:"<em>いま</em>、ほんものの ほしや せいざの なまえ・ことを しりたい きもちは ある？"},
+  {id:"tonight", type:"single", text:"<em>こんや</em>、または こんど はれた よるに、よぞらを みてみようと おもう？", hint:"1つ えらんでね",
+    options:[
+      {v:5, l:"ぜったい みる"},
+      {v:4, l:"たぶん みる"},
+      {v:3, l:"まだ わからない"},
+      {v:2, l:"たぶん みない"},
+      {v:1, l:"ぜったい みない"}
+    ]}
 ];
 const step = id => STEPS.find(s => s.id === id);
 
 /* 記録される列（この順番で「体験前」シート／results_pre.csv に記録される） */
 const COLS = ["id","submitted_at","device","duration_sec","number","grade","age",
   "likes_stars","exp_planetarium","exp_outing","exp_book_tv","exp_none","exp_other","exp_other_text",
-  "want_see_before","want_know_before"];
+  "want_see_before","want_know_before","tonight_before","tonight_before_label"];
 
 /* ===== ほぞん ===== */
 let storageOK = true;
@@ -373,7 +381,7 @@ function renderDone(){
     h("h1", null, "これで おしまい！"),
     h("p", {class:"lead center"}, "こたえてくれて ありがとう ☆"),
     h("p", {class:"lead center"}, "せいざづくりを たのしんでね！"),
-    h("div", {class:"nav"}, h("button", {class:"btn next big", onclick: () => { screen = "start"; render(); }}, "おわり"))
+    h("div", {class:"nav"}, h("button", {class:"btn next big", onclick: () => { screen = "start"; render(); }}, "つぎの ひとに わたす"))
   );
   if(CONFIG.DONE_RETURN_SEC > 0){
     doneTimer = setTimeout(() => { if(screen === "done"){ screen = "start"; render(); } }, CONFIG.DONE_RETURN_SEC * 1000);
@@ -392,7 +400,8 @@ function flatten(r){
     likes_stars: a.likes_stars ?? "",
     exp_planetarium: has("planetarium"), exp_outing: has("outing"), exp_book_tv: has("book_tv"),
     exp_none: has("none"), exp_other: has("other"), exp_other_text: a.exp_other_text || "",
-    want_see_before: a.want_see ?? "", want_know_before: a.want_know ?? ""
+    want_see_before: a.want_see ?? "", want_know_before: a.want_know ?? "",
+    tonight_before: a.tonight ?? "", tonight_before_label: (step("tonight").options.find(o => o.v === a.tonight) || {}).l || ""
   };
 }
 function csvCell(v){
