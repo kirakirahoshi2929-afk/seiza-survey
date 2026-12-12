@@ -51,6 +51,7 @@ p.lead{font-size:20px;line-height:1.8;margin:6px 0}
 .opt[aria-pressed="true"] .mark::after{content:"✓"}
 input[type=text],textarea{width:100%;font:inherit;font-size:20px;padding:12px 14px;border:3px solid #ccc;border-radius:14px;background:#fff;color:inherit}
 input.num{font-size:36px;text-align:center;letter-spacing:.2em;max-width:260px;display:block;margin:8px 0 10px}
+input.other{margin:0 0 16px}
 textarea{min-height:170px;resize:vertical;line-height:1.6}
 input:focus,textarea:focus{outline:none;border-color:var(--blue)}
 .nav{display:flex;gap:12px;margin-top:auto;padding-top:12px}
@@ -93,12 +94,12 @@ input:focus,textarea:focus{outline:none;border-color:var(--blue)}
 
 /* ===== せってい ===== */
 const CONFIG = {
-  SURVEY: "pre",                  // このアンケートの種類（スプレッドシートは「体験前」シート、server.py は results_pre.csv）
+  SURVEY: "pre",                  // このアンケートの種類（スプレッドシートでは「体験前」シート、server.py では results_pre.csv に記録）
   SURVEY_NAME: "たいけんの まえ",
   ASK_NUMBER: true,               // 体験後アンケートと結びつけるための「ばんごう」を聞く（使わないなら false）
   // Googleスプレッドシートに記録するときは、Apps Script のウェブアプリのURL（https://script.google.com/macros/s/…/exec）を "" の中に貼る
-  SHEET_URL: "https://script.google.com/macros/s/AKfycbzMBsFGqunuYdo0LXSyeeAlM4FUBbRno_KbeMxownNOI9Np5cphhv6obThowkRnM9nM/exec?survey=pre",
-  USE_CSV_SERVER: true,           // server.py から開いたときは、SHEET_URL より先に、PCのCSVに記録する
+  SHEET_URL: "https://script.google.com/macros/s/AKfycbzMBsFGqunuYdo0LXSyeeAlM4FUBbRno_KbeMxownNOI9Np5cphhv6obThowkRnM9nM/exec",
+  USE_CSV_SERVER: true,           // SHEET_URL が空で server.py から開いたときは、PCのCSVに記録する
   STORAGE_KEY: "seiza_pre_v1",
   DEVICE_KEY: "seiza_device",     // 端末の名前（体験後アンケートと共通）
   ADMIN_TAPS: 5,                  // 右下の☆を何回すばやくタップすると管理画面になるか
@@ -113,21 +114,25 @@ const FACES = [
   {v:4, e:"🙂", l:"まあまあ"},
   {v:5, e:"😄", l:"とても"}
 ];
-/* 「すき？」の質問は、顔マークの下のことばをこれにする */
+/* 「すき？」の質問だけ、顔マークの下のことばをこれにする */
 const LIKE_LABELS = ["ぜんぜん すきじゃない", "あまり すきじゃない", "ふつう", "まあまあ すき", "とても すき"];
-/* 「〜きもちは ある？」の質問は、このことばにする（体験後アンケートと同じ） */
+/* 「〜きもちは ある？」の質問は、このことばにする（体験後と同じ） */
 const FEEL_LABELS = ["ぜんぜん ない", "あまり ない", "ふつう", "まあまあ ある", "とても ある"];
+
+/* なんねんせい？ と なんさい？ のえらびかた */
+const GRADES = [1,2,3,4,5,6].map(g => ({v:String(g), l:`${g}ねんせい`})).concat({v:"other", l:"そのほか"});
+const AGES   = [6,7,8,9,10,11,12].map(n => ({v:String(n), l:`${n}さい`})).concat({v:"other", l:"そのほか"});
 
 const STEPS = [
   {id:"profile", type:"profile", text:"あなたの ことを おしえてね"},
-  {id:"likes_stars", type:"scale", labels:LIKE_LABELS, text:"ほしや よぞらを みるのは <em>すき</em>？"},
-  {id:"exp", type:"multi", text:"いままでに、こんな ことを した ことは ある？", hint:"あてはまるもの ぜんぶ えらんでね",
+  {id:"like_sky", type:"scale", labels:LIKE_LABELS, text:"ほしや よぞらを <em>みるのは すき？</em>"},
+  {id:"exp", type:"multi", text:"いままでに <em>こんな こと</em>を したことは ある？", hint:"したことが あるもの ぜんぶ えらんでね（いくつでも いいよ）",
     options:[
-      {v:"planetarium", l:"プラネタリウムに いった"},
-      {v:"outing", l:"ほしを みに おでかけした"},
-      {v:"book_tv", l:"ほしの ほんや テレビを みた"},
-      {v:"none", l:"どれも ない", exclusive:true},
-      {v:"other", l:"そのほか", withText:true}
+      {v:"planetarium", l:"プラネタリウムに いった", c:"プラネタリウム"},
+      {v:"outing", l:"ほしを みに おでかけした", c:"星を見におでかけ"},
+      {v:"media", l:"ほしの ほんや テレビを みた", c:"本・テレビ"},
+      {v:"none", l:"どれも ない", c:"どれもない", only:true},     // only:true … ほかと いっしょに えらべない
+      {v:"other", l:"そのほか", c:"その他"}
     ]},
   {id:"want_see", type:"scale", labels:FEEL_LABELS, text:"<em>いま</em>、ほんものの ほしや よぞらを みてみたい きもちは ある？"},
   {id:"want_know", type:"scale", labels:FEEL_LABELS, text:"<em>いま</em>、ほんものの ほしや せいざの なまえ・ことを しりたい きもちは ある？"},
@@ -142,10 +147,13 @@ const STEPS = [
 ];
 const step = id => STEPS.find(s => s.id === id);
 
-/* 記録される列（この順番で「体験前」シート／results_pre.csv に記録される） */
+/* CSVの列（この順番で「体験前」シート／results_pre.csv に記録される）
+   want_see_now・want_know_now・tonight は体験後と同じ列名なので、number（カード番号）で前後をくらべられる */
 const COLS = ["id","submitted_at","device","duration_sec","number","grade","age",
-  "likes_stars","exp_planetarium","exp_outing","exp_book_tv","exp_none","exp_other","exp_other_text",
-  "want_see_before","want_know_before","tonight_before","tonight_before_label"];
+  "like_sky",
+  "exp_planetarium","exp_outing","exp_media","exp_none","exp_other","exp_other_text","exp_labels",
+  "want_see_now","want_know_now",
+  "tonight","tonight_label"];
 
 /* ===== ほぞん ===== */
 let storageOK = true;
@@ -196,11 +204,6 @@ function uid(){
   if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,10);
 }
-function shuffle(a){
-  const b = a.slice();
-  for(let i = b.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; }
-  return b;
-}
 function localISO(d){
   const p = n => String(n).padStart(2,"0");
   return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
@@ -223,10 +226,10 @@ function render(){
 
 function renderStart(){
   add(
-    h("div", {class:"center", style:"font-size:56px"}, "🌟"),
+    h("div", {class:"center", style:"font-size:56px"}, "🌙"),
     h("div", {class:"center"}, h("span", {class:"badge"}, CONFIG.SURVEY_NAME)),
     h("h1", null, "せいざづくり アンケート"),
-    h("p", {class:"lead"}, "これから せいざを つくるよ！ そのまえに、すこし おしえてね。"),
+    h("p", {class:"lead"}, "せいざづくりを はじめる まえに、すこし しつもんに こたえてね。"),
     h("p", {class:"lead", html:"<b>ただしい こたえや まちがいは ないよ。</b>おもったとおりに こたえてね。"}),
     h("p", {class:"lead"}, "かおの マークで こたえる しつもんが あるよ。"),
     h("div", {class:"legend"}, FACES.map(f => h("div", null, h("span", null, f.e), h("b", null, String(f.v)), h("small", null, f.l)))),
@@ -247,10 +250,15 @@ function numberOK(a){
   if(!CONFIG.ASK_NUMBER) return true;
   return a.number_unknown === true || /^\d{1,4}$/.test(a.number || "");
 }
+function ageOK(a){
+  if(a.age == null) return false;
+  if(a.age === "other") return (a.age_other || "").trim().length > 0;
+  return true;
+}
 function valid(){
   const s = STEPS[idx], a = cur.answers;
   switch(s.type){
-    case "profile": return a.grade != null && a.age != null && numberOK(a);
+    case "profile": return a.grade != null && ageOK(a) && numberOK(a);
     case "scale":   return a[s.id] != null;
     case "single":  return a[s.id] != null;
     case "multi":   return (a[s.id] || []).length > 0;
@@ -307,12 +315,19 @@ function renderStep(){
     }
     add(
       h("p", {class:"rowlabel"}, "なんねんせい？"),
-      h("div", {class:"opts grid"}, [1,2,3,4,5,6].map(g =>
-        optButton(`${g}ねんせい`, a.grade === g, () => { a.grade = g; rerender(); }))),
+      h("div", {class:"opts grid"}, GRADES.map(g =>
+        optButton(g.l, a.grade === g.v, () => { a.grade = g.v; rerender(); }))),
       h("p", {class:"rowlabel"}, "なんさい？"),
-      h("div", {class:"opts grid"}, [6,7,8,9,10,11,12,"わからない"].map(v =>
-        optButton(typeof v === "number" ? `${v}さい` : v, a.age === v, () => { a.age = v; rerender(); })))
+      h("div", {class:"opts grid"}, AGES.map(g =>
+        optButton(g.l, a.age === g.v, () => { a.age = g.v; rerender(); })))
     );
+    if(a.age === "other"){
+      const ageIn = h("input", {type:"text", class:"other", maxlength:"20", autocomplete:"off",
+        placeholder:"なんさいか かいてね", "aria-label":"なんさい（そのほか）",
+        oninput: e => { a.age_other = e.target.value; refresh(); }});
+      ageIn.value = a.age_other || "";
+      add(ageIn);
+    }
   }
   else if(s.type === "scale"){
     add(faces(s.id, s.labels));
@@ -322,21 +337,22 @@ function renderStep(){
       optButton(o.l, a[s.id] === o.v, () => { a[s.id] = o.v; rerender(); }))));
   }
   else if(s.type === "multi"){
-    const box = h("div", {class:"opts multi"});
-    for(const o of s.options){
+    add(h("div", {class:"opts multi"}, s.options.map(o => {
       const on = a[s.id].includes(o.v);
-      box.append(optButton(o.l, on, () => {
-        if(on){ a[s.id] = a[s.id].filter(v => v !== o.v); if(o.withText) a[s.id + "_other_text"] = ""; }
-        else if(o.exclusive){ a[s.id] = [o.v]; a[s.id + "_other_text"] = ""; }          // 「どれも ない」は ほかと いっしょに えらべない
-        else { a[s.id] = a[s.id].filter(v => !s.options.find(x => x.v === v && x.exclusive)).concat(o.v); }
+      return optButton(o.l, on, () => {
+        if(on) a[s.id] = a[s.id].filter(v => v !== o.v);
+        else if(o.only) a[s.id] = [o.v];                                  // 「どれも ない」をえらんだら、ほかは はずす
+        else a[s.id] = a[s.id].filter(v => !(s.options.find(x => x.v === v) || {}).only).concat(o.v);
         rerender();
-      }));
-      if(o.withText && on){
-        box.append(h("input", {type:"text", maxlength:"100", placeholder:"なにを したか かいてね（かかなくても いいよ）",
-          value: a[s.id + "_other_text"] || "", oninput: e => { a[s.id + "_other_text"] = e.target.value; }}));
-      }
+      });
+    })));
+    if(s.id === "exp" && a.exp.includes("other")){
+      const otherIn = h("input", {type:"text", class:"other", maxlength:"100", autocomplete:"off",
+        placeholder:"どんな ことか かいてね（かかなくても いいよ）", "aria-label":"そのほか",
+        oninput: e => { a.exp_other_text = e.target.value; }});
+      otherIn.value = a.exp_other_text || "";
+      add(otherIn);
     }
-    add(box);
   }
   else if(s.type === "text"){
     const ta = h("textarea", {maxlength:"500", placeholder:"ここに かいてね", "aria-label":"じゆうに かいてね",
@@ -378,10 +394,10 @@ function finish(){
 function renderDone(){
   add(
     h("div", {class:"done-star"}, "🌟"),
-    h("h1", null, "これで おしまい！"),
+    h("h1", null, "ありがとう！"),
     h("p", {class:"lead center"}, "こたえてくれて ありがとう ☆"),
-    h("p", {class:"lead center"}, "せいざづくりを たのしんでね！"),
-    h("div", {class:"nav"}, h("button", {class:"btn next big", onclick: () => { screen = "start"; render(); }}, "つぎの ひとに わたす"))
+    h("p", {class:"lead center"}, "これから せいざづくりを たのしんでね！"),
+    h("div", {class:"nav"}, h("button", {class:"btn next big", onclick: () => { screen = "start"; render(); }}, "おわり"))
   );
   if(CONFIG.DONE_RETURN_SEC > 0){
     doneTimer = setTimeout(() => { if(screen === "done"){ screen = "start"; render(); } }, CONFIG.DONE_RETURN_SEC * 1000);
@@ -391,17 +407,22 @@ function renderDone(){
 /* ===== データの書き出し ===== */
 function flatten(r){
   const a = r.answers || {};
-  const exp = a.exp || [];
-  const has = v => exp.includes(v) ? 1 : 0;
+  const exp = step("exp").options;
+  const picked = a.exp || [];
+  const has = v => picked.includes(v) ? 1 : 0;
+  const tn = step("tonight").options.find(o => o.v === a.tonight);
   return {
     id: r.id, submitted_at: r.submitted_at, device: r.device || "", duration_sec: r.duration_sec,
     number: a.number_unknown ? "わからない" : (a.number || ""),
-    grade: a.grade ?? "", age: a.age ?? "",
-    likes_stars: a.likes_stars ?? "",
-    exp_planetarium: has("planetarium"), exp_outing: has("outing"), exp_book_tv: has("book_tv"),
-    exp_none: has("none"), exp_other: has("other"), exp_other_text: a.exp_other_text || "",
-    want_see_before: a.want_see ?? "", want_know_before: a.want_know ?? "",
-    tonight_before: a.tonight ?? "", tonight_before_label: (step("tonight").options.find(o => o.v === a.tonight) || {}).l || ""
+    grade: a.grade == null ? "" : (a.grade === "other" ? "その他" : a.grade),
+    age: a.age == null ? "" : (a.age === "other" ? "その他：" + (a.age_other || "").trim() : a.age),
+    like_sky: a.like_sky ?? "",
+    exp_planetarium: has("planetarium"), exp_outing: has("outing"), exp_media: has("media"),
+    exp_none: has("none"), exp_other: has("other"),
+    exp_other_text: picked.includes("other") ? (a.exp_other_text || "").trim() : "",
+    exp_labels: exp.filter(o => picked.includes(o.v)).map(o => o.c).join("・"),
+    want_see_now: a.want_see ?? "", want_know_now: a.want_know ?? "",
+    tonight: a.tonight ?? "", tonight_label: tn ? tn.l : ""
   };
 }
 function csvCell(v){
@@ -412,7 +433,7 @@ function csvCell(v){
 function toCSV(){
   const lines = [COLS.join(",")];
   for(const r of records){ const f = flatten(r); lines.push(COLS.map(k => csvCell(f[k])).join(",")); }
-  return "\uFEFF" + lines.join("\r\n");   // BOM付きでExcelでも文字化けしない
+  return "﻿" + lines.join("\r\n");   // BOM付きでExcelでも文字化けしない
 }
 function download(name, text, type){
   const blob = new Blob([text], {type});
@@ -428,33 +449,24 @@ function fileStamp(){
 }
 
 /* ===== 記録先（Googleスプレッドシート または server.py）へ送る ===== */
-// 記録先の候補（上から順に、つながったほうを使う）
-//   1. server.py から開いたとき → PCのCSV
-//   2. SHEET_URL があるとき     → Googleスプレッドシート
-function destCandidates(){
-  const list = [];
-  if(CONFIG.USE_CSV_SERVER && location.protocol.startsWith("http"))
-    list.push({kind:"csv", status:`api/status?survey=${CONFIG.SURVEY}`, answer:"api/answer"});
-  if(CONFIG.SHEET_URL)
-    list.push({kind:"sheet", status:`${CONFIG.SHEET_URL}?survey=${CONFIG.SURVEY}`, answer:CONFIG.SHEET_URL});
-  return list;
+function dest(){
+  if(CONFIG.SHEET_URL) return {kind:"sheet", status:`${CONFIG.SHEET_URL}?survey=${CONFIG.SURVEY}`, answer:CONFIG.SHEET_URL};
+  if(CONFIG.USE_CSV_SERVER && location.protocol.startsWith("http")) return {kind:"csv", status:`api/status?survey=${CONFIG.SURVEY}`, answer:"api/answer"};
+  return null;
 }
-let active = null;   // いま使っている記録先
-function dest(){ return active; }
 async function checkServer(){
-  for(const d of destCandidates()){
-    try{
-      const res = await fetch(d.status, {cache:"no-store"});
-      const j = res.ok ? await res.json() : null;
-      if(j && j.ok && j.app === "seiza" && j.survey === CONFIG.SURVEY){
-        active = d; server.on = true; server.count = j.count;
-        server.label = d.kind === "sheet" ? `Googleスプレッドシートの「${j.sheet}」シート` : `PCの ${j.file}`;
-        return true;
-      }
-    }catch(e){ /* つながらなければ、次の候補をためす */ }
-  }
-  active = null; server.on = false;
-  return false;
+  const d = dest();
+  if(!d){ server.on = false; return false; }
+  try{
+    const res = await fetch(d.status, {cache:"no-store"});
+    const j = res.ok ? await res.json() : null;
+    server.on = !!(j && j.ok && j.app === "seiza" && j.survey === CONFIG.SURVEY);
+    if(server.on){
+      server.count = j.count;
+      server.label = d.kind === "sheet" ? `Googleスプレッドシートの「${j.sheet}」シート` : `PCの ${j.file}`;
+    }
+  }catch(e){ server.on = false; }
+  return server.on;
 }
 async function sendToCSV(r){
   const d = dest();
@@ -496,8 +508,8 @@ function renderAdmin(){
     h("h2", null, "回答の記録先"),
     server.on
       ? h("p", {class:"stat"}, `✅ ${server.label} に記録中（全端末の合計 ${server.count} 件）`)
-      : h("div", {class:"warn"}, destCandidates().length
-          ? "記録先につながっていません。server.py から開いている場合は、PCの黒い画面（server.py）が動いているか、GitHub から開いている場合は、インターネットにつながっているか・SHEET_URL が正しいかを確かめてください。回答はこの端末の中に保存されていて、つながると自動で送られます。"
+      : h("div", {class:"warn"}, CONFIG.SHEET_URL
+          ? "Googleスプレッドシートにつながっていません（インターネットにつながっていないか、SHEET_URL がまちがっています）。回答はこの端末の中に保存されていて、つながると自動で送られます。"
           : "記録先がありません（SHEET_URL が空で、server.py からも開いていないため）。回答はこの端末の中に保存されるので、下の「CSVをダウンロード」で書き出してください。"),
     server.error === "columns" ? h("div", {class:"warn"}, "記録先の1行目（見出し）と、アンケートの列が合いません。質問を変えた場合は、スプレッドシートのシート（またはCSV）の名前を変えてから、もう一度送ってください。") : null,
     h("p", {class:"stat"}, `この端末の回答数：${records.length} 件`),
@@ -512,7 +524,7 @@ function renderAdmin(){
     h("h2", null, "この端末のデータを書き出す"),
     h("button", {class:"btn", onclick: () => download(`seiza_pre_${fileStamp()}.csv`, toCSV(), "text/csv;charset=utf-8")}, "CSVをダウンロード"),
     h("button", {class:"btn", onclick: () => download(`seiza_pre_${fileStamp()}.json`, JSON.stringify(records, null, 2), "application/json")}, "JSONをダウンロード"),
-    h("button", {class:"btn", onclick: () => { out.hidden = false; out.value = toCSV().replace(/^\uFEFF/, ""); out.focus(); out.select(); }}, "CSVを画面に表示（コピー用）"),
+    h("button", {class:"btn", onclick: () => { out.hidden = false; out.value = toCSV().replace(/^﻿/, ""); out.focus(); out.select(); }}, "CSVを画面に表示（コピー用）"),
     out,
 
     h("h2", null, "データの削除"),
