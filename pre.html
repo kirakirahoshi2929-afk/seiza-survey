@@ -97,8 +97,8 @@ const CONFIG = {
   SURVEY_NAME: "たいけんの まえ",
   ASK_NUMBER: true,               // 体験後アンケートと結びつけるための「ばんごう」を聞く（使わないなら false）
   // Googleスプレッドシートに記録するときは、Apps Script のウェブアプリのURL（https://script.google.com/macros/s/…/exec）を "" の中に貼る
-  SHEET_URL: "https://script.google.com/macros/s/AKfycbzMBsFGqunuYdo0LXSyeeAlM4FUBbRno_KbeMxownNOI9Np5cphhv6obThowkRnM9nM/exec",
-  USE_CSV_SERVER: true,           // SHEET_URL が空で server.py から開いたときは、PCのCSVに記録する
+  SHEET_URL: "https://script.google.com/macros/s/AKfycbzMBsFGqunuYdo0LXSyeeAlM4FUBbRno_KbeMxownNOI9Np5cphhv6obThowkRnM9nM/exec?survey=pre",
+  USE_CSV_SERVER: true,           // server.py から開いたときは、SHEET_URL より先に、PCのCSVに記録する
   STORAGE_KEY: "seiza_pre_v1",
   DEVICE_KEY: "seiza_device",     // 端末の名前（体験後アンケートと共通）
   ADMIN_TAPS: 5,                  // 右下の☆を何回すばやくタップすると管理画面になるか
@@ -428,24 +428,33 @@ function fileStamp(){
 }
 
 /* ===== 記録先（Googleスプレッドシート または server.py）へ送る ===== */
-function dest(){
-  if(CONFIG.SHEET_URL) return {kind:"sheet", status:`${CONFIG.SHEET_URL}?survey=${CONFIG.SURVEY}`, answer:CONFIG.SHEET_URL};
-  if(CONFIG.USE_CSV_SERVER && location.protocol.startsWith("http")) return {kind:"csv", status:`api/status?survey=${CONFIG.SURVEY}`, answer:"api/answer"};
-  return null;
+// 記録先の候補（上から順に、つながったほうを使う）
+//   1. server.py から開いたとき → PCのCSV
+//   2. SHEET_URL があるとき     → Googleスプレッドシート
+function destCandidates(){
+  const list = [];
+  if(CONFIG.USE_CSV_SERVER && location.protocol.startsWith("http"))
+    list.push({kind:"csv", status:`api/status?survey=${CONFIG.SURVEY}`, answer:"api/answer"});
+  if(CONFIG.SHEET_URL)
+    list.push({kind:"sheet", status:`${CONFIG.SHEET_URL}?survey=${CONFIG.SURVEY}`, answer:CONFIG.SHEET_URL});
+  return list;
 }
+let active = null;   // いま使っている記録先
+function dest(){ return active; }
 async function checkServer(){
-  const d = dest();
-  if(!d){ server.on = false; return false; }
-  try{
-    const res = await fetch(d.status, {cache:"no-store"});
-    const j = res.ok ? await res.json() : null;
-    server.on = !!(j && j.ok && j.app === "seiza" && j.survey === CONFIG.SURVEY);
-    if(server.on){
-      server.count = j.count;
-      server.label = d.kind === "sheet" ? `Googleスプレッドシートの「${j.sheet}」シート` : `PCの ${j.file}`;
-    }
-  }catch(e){ server.on = false; }
-  return server.on;
+  for(const d of destCandidates()){
+    try{
+      const res = await fetch(d.status, {cache:"no-store"});
+      const j = res.ok ? await res.json() : null;
+      if(j && j.ok && j.app === "seiza" && j.survey === CONFIG.SURVEY){
+        active = d; server.on = true; server.count = j.count;
+        server.label = d.kind === "sheet" ? `Googleスプレッドシートの「${j.sheet}」シート` : `PCの ${j.file}`;
+        return true;
+      }
+    }catch(e){ /* つながらなければ、次の候補をためす */ }
+  }
+  active = null; server.on = false;
+  return false;
 }
 async function sendToCSV(r){
   const d = dest();
@@ -487,8 +496,8 @@ function renderAdmin(){
     h("h2", null, "回答の記録先"),
     server.on
       ? h("p", {class:"stat"}, `✅ ${server.label} に記録中（全端末の合計 ${server.count} 件）`)
-      : h("div", {class:"warn"}, CONFIG.SHEET_URL
-          ? "Googleスプレッドシートにつながっていません（インターネットにつながっていないか、SHEET_URL がまちがっています）。回答はこの端末の中に保存されていて、つながると自動で送られます。"
+      : h("div", {class:"warn"}, destCandidates().length
+          ? "記録先につながっていません。server.py から開いている場合は、PCの黒い画面（server.py）が動いているか、GitHub から開いている場合は、インターネットにつながっているか・SHEET_URL が正しいかを確かめてください。回答はこの端末の中に保存されていて、つながると自動で送られます。"
           : "記録先がありません（SHEET_URL が空で、server.py からも開いていないため）。回答はこの端末の中に保存されるので、下の「CSVをダウンロード」で書き出してください。"),
     server.error === "columns" ? h("div", {class:"warn"}, "記録先の1行目（見出し）と、アンケートの列が合いません。質問を変えた場合は、スプレッドシートのシート（またはCSV）の名前を変えてから、もう一度送ってください。") : null,
     h("p", {class:"stat"}, `この端末の回答数：${records.length} 件`),
